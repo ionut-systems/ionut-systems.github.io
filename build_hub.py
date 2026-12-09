@@ -1,6 +1,7 @@
 import csv
 import html
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
@@ -34,6 +35,11 @@ ACTIVE_STATUSES = {"pret", "publie"}
 
 class HubValidationError(ValueError):
     """Levée lorsque offers.csv contient des données invalides ou incomplètes."""
+
+
+def slugify_category(category: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", category.lower()).strip("-")
+    return slug or "autre"
 
 
 def is_safe_url(url: str) -> bool:
@@ -118,6 +124,7 @@ def load_offers(csv_path: Path) -> list[dict]:
 
 def render_card(offer: dict) -> str:
     cat = html.escape(offer["categorie"])
+    cat_slug = html.escape(slugify_category(offer["categorie"]), quote=True)
     nom = html.escape(offer["nom_outil"])
     probleme = html.escape(offer["probleme_cible"])
     usage = html.escape(offer["cas_usage"])
@@ -126,7 +133,7 @@ def render_card(offer: dict) -> str:
     cta = html.escape(offer["cta_label"] or "Accéder à l'outil")
 
     return f"""
-        <article class="card">
+        <article class="card" data-category="{cat_slug}">
             <div class="badge">{cat}</div>
             <h2>{nom}</h2>
             <div class="block">
@@ -144,6 +151,27 @@ def render_card(offer: dict) -> str:
             <a class="cta" href="{lien}" target="_blank" rel="noopener noreferrer nofollow sponsored">{cta} &rarr;</a>
         </article>
     """
+
+
+def render_filters(offers: list[dict]) -> str:
+    categories = list(dict.fromkeys(o["categorie"] for o in offers))
+    if len(categories) <= 1:
+        return ""
+
+    buttons = [
+        '<button type="button" class="filter-btn is-active" data-filter="all">Toutes</button>'
+    ]
+    for cat in categories:
+        slug = html.escape(slugify_category(cat), quote=True)
+        label = html.escape(cat)
+        buttons.append(
+            f'<button type="button" class="filter-btn" data-filter="{slug}">{label}</button>'
+        )
+
+    joined = "\n                ".join(buttons)
+    return f"""        <nav class="filters" aria-label="Filtrer par catégorie">
+                {joined}
+        </nav>"""
 
 
 def build_json_ld(offers: list[dict]) -> str:
@@ -173,6 +201,7 @@ def build_json_ld(offers: list[dict]) -> str:
 
 
 def build_html(offers: list[dict]) -> str:
+    filters_html = render_filters(offers)
     cards_html = "\n".join(render_card(o) for o in offers)
     updated_at = datetime.now().strftime("%Y-%m-%d %H:%M")
     title_esc = html.escape(SITE_TITLE)
@@ -233,6 +262,32 @@ def build_html(offers: list[dict]) -> str:
             border-radius: 6px;
         }}
         .nav-links a:hover {{ border-color: var(--accent); }}
+        .filters {{
+            display: flex;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+            margin-bottom: 1.25rem;
+        }}
+        .filter-btn {{
+            background: var(--surface);
+            color: var(--muted);
+            border: 1px solid var(--border);
+            padding: 0.35rem 0.8rem;
+            border-radius: 999px;
+            font-size: 0.85rem;
+            cursor: pointer;
+            transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+        }}
+        .filter-btn:hover {{
+            color: var(--text);
+            border-color: var(--accent);
+        }}
+        .filter-btn.is-active {{
+            background: rgba(88, 166, 255, 0.15);
+            color: var(--accent);
+            border-color: var(--accent);
+            font-weight: 600;
+        }}
         .grid {{
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -247,6 +302,7 @@ def build_html(offers: list[dict]) -> str:
             flex-direction: column;
             gap: 0.85rem;
         }}
+        .card.is-hidden {{ display: none; }}
         .badge {{
             align-self: flex-start;
             font-size: 0.75rem;
@@ -312,6 +368,8 @@ def build_html(offers: list[dict]) -> str:
             </div>
         </header>
 
+{filters_html}
+
         <main class="grid">
 {cards_html}
         </main>
@@ -321,6 +379,24 @@ def build_html(offers: list[dict]) -> str:
             <span>Dernière compilation : {updated_at}</span>
         </footer>
     </div>
+    <script>
+        (function () {{
+            const buttons = document.querySelectorAll(".filter-btn");
+            const cards = document.querySelectorAll(".card");
+            if (!buttons.length || !cards.length) return;
+
+            buttons.forEach((btn) => {{
+                btn.addEventListener("click", () => {{
+                    const filter = btn.getAttribute("data-filter");
+                    buttons.forEach((b) => b.classList.toggle("is-active", b === btn));
+                    cards.forEach((card) => {{
+                        const match = filter === "all" || card.getAttribute("data-category") === filter;
+                        card.classList.toggle("is-hidden", !match);
+                    }});
+                }});
+            }});
+        }})();
+    </script>
 </body>
 </html>
 """
