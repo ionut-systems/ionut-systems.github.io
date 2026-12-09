@@ -7,6 +7,13 @@
     "url": "https://www.make.com/en/register?utm_source=github&utm_medium=hub"
   },
   {
+    "id": "TOOL-03",
+    "nom_outil": "Web3 Mining Tracker",
+    "categorie": "Crypto/Mining",
+    "post_text": "Web3 Mining Tracker (Crypto/Mining)\n\nProblème : Suivre manuellement les récompenses brutes, frais et rendement net d'un parc de minage.\nUsage : Calculer automatiquement le rendement net journalier/mensuel et le ratio de frais à partir d'un CSV local.\nLimite à garder en tête : Modèle arithmétique basé sur les données fournies, ne prédit ni le cours du BTC ni la difficulté réseau.\n\nDétails & accès : https://github.com/ionut-systems/web3-mining-tracker",
+    "url": "https://github.com/ionut-systems/web3-mining-tracker"
+  },
+  {
     "id": "GOMINING-01",
     "nom_outil": "GoMining",
     "categorie": "Crypto/Mining",
