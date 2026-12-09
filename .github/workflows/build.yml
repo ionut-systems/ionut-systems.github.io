@@ -5,7 +5,7 @@ on:
     branches: ["main"]
     paths:
       - "offers.csv"
-      - "buil_hub.py"
+      - "build_hub.py"
       - ".github/workflows/build.yml"
   workflow_dispatch:
 
@@ -25,7 +25,7 @@ jobs:
           python-version: "3.12"
 
       - name: Run generator script
-        run: python buil_hub.py
+        run: python build_hub.py
 
       - name: Commit and push generated files
         run: |
