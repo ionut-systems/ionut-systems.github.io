@@ -1,27 +1,117 @@
 import csv
 import html
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 CSV_FILE = Path("offers.csv")
 HTML_OUTPUT = Path("index.html")
 JSON_FEED_OUTPUT = Path("feed_ready.json")
+SITEMAP_OUTPUT = Path("sitemap.xml")
+ROBOTS_OUTPUT = Path("robots.txt")
 
+SITE_URL = "https://ionut-systems.github.io/"
+SITE_TITLE = "Ionut Systems — Outils, Automatisations & Suivi"
+SITE_DESCRIPTION = (
+    "Sélection pragmatique de logiciels, pipelines data et outils suivis en "
+    "conditions réelles. Chaque fiche précise l'usage concret et ses limites."
+)
+
+REQUIRED_COLUMNS = [
+    "id",
+    "categorie",
+    "nom_outil",
+    "probleme_cible",
+    "cas_usage",
+    "limites",
+    "lien_affilie",
+    "cta_label",
+    "statut",
+]
 ACTIVE_STATUSES = {"pret", "publie"}
+
+
+class HubValidationError(ValueError):
+    """Levée lorsque offers.csv contient des données invalides ou incomplètes."""
+
+
+def is_safe_url(url: str) -> bool:
+    parsed = urlparse(url)
+    if parsed.scheme in {"https", "http"}:
+        return bool(parsed.netloc)
+    if parsed.scheme == "mailto":
+        return bool(parsed.path and "@" in parsed.path)
+    return False
+
+
+def validate_row(row: dict, line_num: int, seen_ids: set[str]) -> dict:
+    cleaned = {
+        k: (v or "").strip()
+        for k, v in row.items()
+        if k is not None and k.strip() != ""
+    }
+
+    missing_cols = [col for col in REQUIRED_COLUMNS if col not in cleaned]
+    if missing_cols:
+        raise HubValidationError(
+            f"Colonnes manquantes dans offers.csv : {', '.join(missing_cols)}"
+        )
+
+    offer_id = cleaned["id"]
+    if not offer_id:
+        raise HubValidationError(f"Ligne {line_num} : 'id' est obligatoire.")
+    if offer_id in seen_ids:
+        raise HubValidationError(f"Ligne {line_num} : doublon détecté sur 'id' ({offer_id}).")
+    seen_ids.add(offer_id)
+
+    for field in ("categorie", "nom_outil", "probleme_cible", "cas_usage", "limites", "lien_affilie"):
+        if not cleaned[field]:
+            raise HubValidationError(
+                f"Ligne {line_num} ({offer_id}) : le champ '{field}' est vide."
+            )
+
+    if not is_safe_url(cleaned["lien_affilie"]):
+        raise HubValidationError(
+            f"Ligne {line_num} ({offer_id}) : URL invalide ou non sécurisée -> {cleaned['lien_affilie']}"
+        )
+
+    cleaned["statut"] = cleaned["statut"].lower()
+    if cleaned["statut"] not in {"brouillon", "pret", "publie"}:
+        raise HubValidationError(
+            f"Ligne {line_num} ({offer_id}) : statut inconnu '{cleaned['statut']}'."
+        )
+
+    return cleaned
 
 
 def load_offers(csv_path: Path) -> list[dict]:
     if not csv_path.exists():
         raise FileNotFoundError(f"Fichier introuvable : {csv_path}")
 
-    offers = []
+    offers: list[dict] = []
+    seen_ids: set[str] = set()
+
     with csv_path.open(mode="r", encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f, delimiter=";")
-        for row in reader:
-            statut = (row.get("statut") or "").strip().lower()
-            if statut in ACTIVE_STATUSES:
-                offers.append({k: (v or "").strip() for k, v in row.items()})
+        if not reader.fieldnames:
+            raise HubValidationError("Le fichier offers.csv est vide.")
+
+        clean_headers = [h.strip() for h in reader.fieldnames if h and h.strip()]
+        missing_headers = [col for col in REQUIRED_COLUMNS if col not in clean_headers]
+        if missing_headers:
+            raise HubValidationError(
+                f"En-têtes manquants dans offers.csv : {', '.join(missing_headers)}"
+            )
+
+        for idx, row in enumerate(reader, start=2):
+            # Ignore les lignes entièrement vides
+            if not any((v or "").strip() for v in row.values() if v is not None):
+                continue
+            validated = validate_row(row, line_num=idx, seen_ids=seen_ids)
+            if validated["statut"] in ACTIVE_STATUSES:
+                offers.append(validated)
+
     return offers
 
 
@@ -31,7 +121,7 @@ def render_card(offer: dict) -> str:
     probleme = html.escape(offer["probleme_cible"])
     usage = html.escape(offer["cas_usage"])
     limites = html.escape(offer["limites"])
-    lien = html.escape(offer["lien_affilie"])
+    lien = html.escape(offer["lien_affilie"], quote=True)
     cta = html.escape(offer["cta_label"] or "Accéder à l'outil")
 
     return f"""
@@ -50,21 +140,61 @@ def render_card(offer: dict) -> str:
                 <span class="label">Limites &amp; vigilance</span>
                 <p>{limites}</p>
             </div>
-            <a class="cta" href="{lien}" target="_blank" rel="noopener noreferrer">{cta} &rarr;</a>
+            <a class="cta" href="{lien}" target="_blank" rel="noopener noreferrer nofollow sponsored">{cta} &rarr;</a>
         </article>
     """
+
+
+def build_json_ld(offers: list[dict]) -> str:
+    items = [
+        {
+            "@type": "ListItem",
+            "position": i + 1,
+            "name": o["nom_outil"],
+            "description": o["cas_usage"],
+            "url": o["lien_affilie"] if o["lien_affilie"].startswith("http") else SITE_URL,
+        }
+        for i, o in enumerate(offers)
+    ]
+    payload = {
+        "@context": "https://schema.org",
+        "@type": "CollectionPage",
+        "name": SITE_TITLE,
+        "description": SITE_DESCRIPTION,
+        "url": SITE_URL,
+        "mainEntity": {
+            "@type": "ItemList",
+            "numberOfItems": len(items),
+            "itemListElement": items,
+        },
+    }
+    return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
 def build_html(offers: list[dict]) -> str:
     cards_html = "\n".join(render_card(o) for o in offers)
     updated_at = datetime.now().strftime("%Y-%m-%d %H:%M")
+    title_esc = html.escape(SITE_TITLE)
+    desc_esc = html.escape(SITE_DESCRIPTION, quote=True)
+    url_esc = html.escape(SITE_URL, quote=True)
+    json_ld = build_json_ld(offers)
 
     return f"""<!DOCTYPE html>
 <html lang="fr">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Ionut Systems — Outils, Automatisations &amp; Suivi</title>
+    <title>{title_esc}</title>
+    <meta name="description" content="{desc_esc}">
+    <meta name="robots" content="index, follow">
+    <link rel="canonical" href="{url_esc}">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="{title_esc}">
+    <meta property="og:description" content="{desc_esc}">
+    <meta property="og:url" content="{url_esc}">
+    <script type="application/ld+json">
+{json_ld}
+    </script>
     <style>
         :root {{
             --bg: #0d1117;
@@ -173,7 +303,7 @@ def build_html(offers: list[dict]) -> str:
     <div class="container">
         <header>
             <h1>Ionut Systems — Boîte à outils &amp; Automatisations</h1>
-            <p>Sélection pragmatique de logiciels, pipelines data et outils suivis en conditions réelles. Chaque fiche précise l'usage concret et ses limites.</p>
+            <p>{desc_esc}</p>
             <div class="nav-links">
                 <a href="https://github.com/ionut-systems" target="_blank" rel="noopener noreferrer">GitHub @ionut-systems</a>
                 <a href="https://x.com/beezeweb" target="_blank" rel="noopener noreferrer">X @beezeweb</a>
@@ -217,6 +347,28 @@ def build_make_feed(offers: list[dict]) -> list[dict]:
     return feed
 
 
+def build_sitemap() -> str:
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>{html.escape(SITE_URL)}</loc>
+    <lastmod>{today}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+</urlset>
+"""
+
+
+def build_robots() -> str:
+    return f"""User-agent: *
+Allow: /
+
+Sitemap: {SITE_URL}sitemap.xml
+"""
+
+
 def main() -> None:
     offers = load_offers(CSV_FILE)
     HTML_OUTPUT.write_text(build_html(offers), encoding="utf-8")
@@ -226,8 +378,13 @@ def main() -> None:
         json.dumps(feed, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+
+    SITEMAP_OUTPUT.write_text(build_sitemap(), encoding="utf-8")
+    ROBOTS_OUTPUT.write_text(build_robots(), encoding="utf-8")
+
     print(f"[OK] {len(offers)} offre(s) compilée(s) dans {HTML_OUTPUT}")
     print(f"[OK] {len(feed)} item(s) prêt(s) exporté(s) dans {JSON_FEED_OUTPUT}")
+    print(f"[OK] Fichiers SEO générés : {SITEMAP_OUTPUT}, {ROBOTS_OUTPUT}")
 
 
 if __name__ == "__main__":
