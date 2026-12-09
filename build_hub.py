@@ -37,6 +37,8 @@ class HubValidationError(ValueError):
 
 
 def is_safe_url(url: str) -> bool:
+    if not url or any(ch.isspace() for ch in url):
+        return False
     parsed = urlparse(url)
     if parsed.scheme in {"https", "http"}:
         return bool(parsed.netloc)
@@ -105,7 +107,6 @@ def load_offers(csv_path: Path) -> list[dict]:
             )
 
         for idx, row in enumerate(reader, start=2):
-            # Ignore les lignes entièrement vides
             if not any((v or "").strip() for v in row.values() if v is not None):
                 continue
             validated = validate_row(row, line_num=idx, seen_ids=seen_ids)
