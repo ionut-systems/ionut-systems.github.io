@@ -84,6 +84,32 @@
             border-radius: 6px;
         }
         .nav-links a:hover { border-color: var(--accent); }
+        .filters {
+            display: flex;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+            margin-bottom: 1.25rem;
+        }
+        .filter-btn {
+            background: var(--surface);
+            color: var(--muted);
+            border: 1px solid var(--border);
+            padding: 0.35rem 0.8rem;
+            border-radius: 999px;
+            font-size: 0.85rem;
+            cursor: pointer;
+            transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+        }
+        .filter-btn:hover {
+            color: var(--text);
+            border-color: var(--accent);
+        }
+        .filter-btn.is-active {
+            background: rgba(88, 166, 255, 0.15);
+            color: var(--accent);
+            border-color: var(--accent);
+            font-weight: 600;
+        }
         .grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -98,6 +124,7 @@
             flex-direction: column;
             gap: 0.85rem;
         }
+        .card.is-hidden { display: none; }
         .badge {
             align-self: flex-start;
             font-size: 0.75rem;
@@ -163,9 +190,16 @@
             </div>
         </header>
 
+        <nav class="filters" aria-label="Filtrer par catégorie">
+                <button type="button" class="filter-btn is-active" data-filter="all">Toutes</button>
+                <button type="button" class="filter-btn" data-filter="automation">Automation</button>
+                <button type="button" class="filter-btn" data-filter="logiciel">Logiciel</button>
+                <button type="button" class="filter-btn" data-filter="crypto-mining">Crypto/Mining</button>
+        </nav>
+
         <main class="grid">
 
-        <article class="card">
+        <article class="card" data-category="automation">
             <div class="badge">Automation</div>
             <h2>Make</h2>
             <div class="block">
@@ -184,7 +218,7 @@
         </article>
     
 
-        <article class="card">
+        <article class="card" data-category="logiciel">
             <div class="badge">Logiciel</div>
             <h2>Python + Scripts Beezeweb</h2>
             <div class="block">
@@ -203,7 +237,7 @@
         </article>
     
 
-        <article class="card">
+        <article class="card" data-category="crypto-mining">
             <div class="badge">Crypto/Mining</div>
             <h2>GoMining</h2>
             <div class="block">
@@ -225,8 +259,26 @@
 
         <footer>
             <span>Transparence : certains liens sont des liens de parrainage ou d'affiliation sans surcoût.</span>
-            <span>Dernière compilation : 2026-12-09 11:21</span>
+            <span>Dernière compilation : 2026-12-09 11:27</span>
         </footer>
     </div>
+    <script>
+        (function () {
+            const buttons = document.querySelectorAll(".filter-btn");
+            const cards = document.querySelectorAll(".card");
+            if (!buttons.length || !cards.length) return;
+
+            buttons.forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    const filter = btn.getAttribute("data-filter");
+                    buttons.forEach((b) => b.classList.toggle("is-active", b === btn));
+                    cards.forEach((card) => {
+                        const match = filter === "all" || card.getAttribute("data-category") === filter;
+                        card.classList.toggle("is-hidden", !match);
+                    });
+                });
+            });
+        })();
+    </script>
 </body>
 </html>
