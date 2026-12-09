@@ -13,3 +13,6 @@ Utilitaire léger en Python pour consolider les récompenses brutes, les frais j
 ## Utilisation
 ```bash
 python mining_tracker.py --input sample_data/sample_miners.csv --output output_summary.json
+
+## Lien avec le hub
+https://ionut-systems.github.ion/
