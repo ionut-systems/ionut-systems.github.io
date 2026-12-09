@@ -169,6 +169,9 @@ conda-meta/
 # Rope project settings
 .ropeproject
 
+# Local feed consumer outputs
+outbox_posts.txt
+
 # mkdocs/Zensical documentation
 /site
 
@@ -176,6 +179,7 @@ conda-meta/
 .mypy_cache/
 .dmypy.json
 dmypy.json
+seen_feed_ids.json
 
 # Pyre type checker
 .pyre/
